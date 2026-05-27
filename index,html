@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ArenaVárzea Pro - Gestão de Campeonatos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        /* Controle de Acesso Administrativo Estrito */
+        .admin-only { display: none !important; }
+        body.painel-autorizado .admin-only { display: block !important; }
+        body.painel-autorizado flex.admin-only { display: flex !important; }
+        body.painel-autorizado button.admin-only { display: inline-flex !important; }
+        
+        /* Forçar rolagem horizontal bonita em tabelas no celular */
+        .custom-scrollbar::-webkit-scrollbar { height: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen antialiased flex flex-col justify-between">
+
+    <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-50 shadow-md">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            
+            <div class="flex items-center justify-between w-full md:w-auto">
+                <div class="flex items-center gap-3">
+                    <div class="bg-gradient-to-br from-purple-600 to-indigo-800 p-2 rounded-xl text-white shadow-md">
+                        <i class="fa-solid fa-trophy text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-base font-black tracking-tight text-white">ARENAVÁRZEA PRO</h1>
+                        <p class="text-[10px] text-slate-400 font-medium" id="txt-perfil-visao">Resultados em Tempo Real</p>
+                    </div>
+                </div>
+                
+                <div class="ml-4">
+                    <select id="filtro-campeonato-global" onchange="atualizarCampeonatoAtivo()" class="bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-purple-400 font-bold focus:outline-none">
+                        <option value="35_legado">🏆 Camp. 35+ Legado</option>
+                        <option value="futsal_ferias">⚽ Futsal de Férias</option>
+                        <option value="copa_local">🏅 Copa Cidade</option>
+                    </select>
+                </div>
+            </div>
+
+            <nav class="flex justify-between md:justify-end gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800/60 w-full md:w-auto overflow-x-auto custom-scrollbar">
+                <button onclick="switchTab('dashboard')" class="tab-btn active px-3 py-1.5 text-xs font-bold rounded-lg bg-purple-600 text-white transition-all whitespace-nowrap"><i class="fa-solid fa-chart-line mr-1"></i>Painel</button>
+                <button onclick="switchTab('equipes')" class="tab-btn admin-only px-3 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition-all whitespace-nowrap"><i class="fa-solid fa-shield-halved mr-1"></i>Times</button>
+                <button onclick="switchTab('sumulas')" class="tab-btn px-3 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition-all whitespace-nowrap"><i class="fa-solid fa-file-invoice mr-1"></i>Súmulas</button>
+                <button onclick="switchTab('tabela')" class="tab-btn px-3 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition-all whitespace-nowrap"><i class="fa-solid fa-table-list mr-1"></i>Tabela</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-6 flex-grow w-full">
+
+        <div id="loading-feedback" class="mb-4 text-center py-2 bg-purple-950/20 rounded-xl border border-purple-900/40 text-amber-400 font-semibold text-xs hidden">
+            <i class="fa-solid fa-circle-notch animate-spin mr-2"></i> Sincronizando dados na nuvem...
+        </div>
+
+        <section id="dashboard" class="tab-content active space-y-6">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6">
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Times</p>
+                    <h3 id="dash-total-equipes" class="text-xl md:text-2xl font-black mt-0.5 text-white">0</h3>
+                </div>
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Atletas</p>
+                    <h3 id="dash-total-jogadores" class="text-xl md:text-2xl font-black mt-0.5 text-white">0</h3>
+                </div>
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Jogos</p>
+                    <h3 id="dash-total-jogos" class="text-xl md:text-2xl font-black mt-0.5 text-white">0</h3>
+                </div>
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Gols</p>
+                    <h3 id="dash-total-gols" class="text-xl md:text-2xl font-black mt-0.5 text-purple-400">0</h3>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <h2 class="text-xs font-bold mb-3 flex items-center gap-1.5 text-amber-400 tracking-wider uppercase"><i class="fa-solid fa-fire"></i> Artilharia</h2>
+                    <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="text-slate-400 uppercase bg-slate-800/40"><tr><th class="p-2.5 rounded-l-lg">Jogador</th><th class="p-2.5">Time</th><th class="p-2.5 text-right rounded-r-lg">Gols</th></tr></thead><tbody id="dash-artilharia" class="divide-y divide-slate-800"></tbody></table></div>
+                </div>
+                <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                    <h2 class="text-xs font-bold mb-3 flex items-center gap-1.5 text-green-400 tracking-wider uppercase"><i class="fa-solid fa-hand-fist"></i> Disciplina</h2>
+                    <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="text-slate-400 uppercase bg-slate-800/40"><tr><th class="p-2.5 rounded-l-lg">Jogador</th><th class="p-2.5">Time</th><th class="p-2.5 text-center">🟨</th><th class="p-2.5 text-center rounded-r-lg">🟥</th></tr></thead><tbody id="dash-disciplina" class="divide-y divide-slate-800"></tbody></table></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="equipes" class="tab-content space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="space-y-4 lg:col-span-1 admin-only">
+                    <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md">
+                        <h2 class="text-xs font-bold mb-3 text-white uppercase tracking-wider"><i class="fa-solid fa-plus-circle text-purple-500 mr-1.5"></i>Novo Time</h2>
+                        <form id="form-equipe" class="space-y-3 text-xs">
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Nome do Time</label><input type="text" id="eq-nome" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-purple-500" required></div>
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Sigla (3 Letras)</label><input type="text" id="eq-sigla" maxlength="3" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-purple-500 uppercase" required></div>
+                            <button type="submit" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-bold py-2 rounded-lg transition-all">Cadastrar Equipe</button>
+                        </form>
+                    </div>
+
+                    <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md">
+                        <h2 class="text-xs font-bold mb-3 text-white uppercase tracking-wider"><i class="fa-solid fa-user-plus text-green-500 mr-1.5"></i>Inscrição de Atleta</h2>
+                        <form id="form-jogador" class="space-y-3 text-xs">
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Time</label><select id="jog-equipe" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" required><option value="">-- Selecione --</option></select></div>
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Nome / Apelido</label><input type="text" id="jog-nome" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" required></div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div><label class="block font-semibold text-slate-400 uppercase mb-1">Ano Nasc.</label><input type="number" id="jog-ano" min="1940" max="2026" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" placeholder="1990" required></div>
+                                <div><label class="block font-semibold text-slate-400 uppercase mb-1">Nº Camisa</label><input type="number" id="jog-numero" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" placeholder="10" required></div>
+                            </div>
+                            <button type="submit" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2 rounded-lg transition-all">Inscrever Atleta</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md lg:col-span-2" id="grid-listagem-times">
+                    <h2 class="text-xs font-bold mb-4 text-white uppercase tracking-wider"><i class="fa-solid fa-folder-open text-purple-400 mr-1.5"></i>Clubes e Elencos</h2>
+                    <div id="lista-equipes" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="sumulas" class="tab-content space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-1 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md h-fit admin-only">
+                    <h2 class="text-xs font-bold mb-3 text-white uppercase tracking-wider" id="titulo-form-partida"><i class="fa-solid fa-gavel text-red-500 mr-1.5"></i>Registrar Jogo</h2>
+                    <form id="form-partida" class="space-y-3 text-xs">
+                        <input type="hidden" id="editando-partida-id" value="">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Rodada</label><input type="text" id="part-rodada" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" placeholder="Ex: Rodada 1" required></div>
+                            <div><label class="block font-semibold text-slate-400 uppercase mb-1">Data</label><input type="date" id="part-data" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none" required></div>
+                        </div>
+                        <div class="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-3">
+                            <div class="flex items-center justify-between gap-1">
+                                <select id="part-timeA" onchange="carregarJogadoresSumula()" class="bg-slate-900 border border-slate-800 rounded-md p-1.5 text-[11px] w-5/12 text-white focus:outline-none" required><option value="">Mandante</option></select>
+                                <span class="text-[10px] font-black text-purple-500">VS</span>
+                                <select id="part-timeB" onchange="carregarJogadoresSumula()" class="bg-slate-900 border border-slate-800 rounded-md p-1.5 text-[11px] w-5/12 text-white focus:outline-none" required><option value="">Visitante</option></select>
+                            </div>
+                            <div class="flex items-center justify-center gap-3">
+                                <input type="number" id="part-golsA" min="0" placeholder="0" class="w-12 text-center text-base bg-slate-900 border border-slate-800 rounded py-1 text-white font-black focus:outline-none" required>
+                                <span class="text-slate-600 font-bold">:</span>
+                                <input type="number" id="part-golsB" min="0" placeholder="0" class="w-12 text-center text-base bg-slate-900 border border-slate-800 rounded py-1 text-white font-black focus:outline-none" required>
+                            </div>
+                        </div>
+                        <div class="border-t border-slate-800 pt-3 space-y-2">
+                            <h3 class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ocorrências</h3>
+                            <div class="grid grid-cols-2 gap-2">
+                                <select id="evento-jogador" class="bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-white focus:outline-none"><option value="">-- Atleta --</option></select>
+                                <select id="evento-tipo" class="bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-white focus:outline-none">
+                                    <option value="gol">⚽ Gol</option>
+                                    <option value="amarelo">🟨 Amarelo</option>
+                                    <option value="vermelho">🟥 Vermelho</option>
+                                </select>
+                            </div>
+                            <button type="button" onclick="adicionarEventoLista()" class="w-full bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 font-bold py-1.5 rounded-lg border border-slate-700 transition-all">+ Incluir Evento</button>
+                        </div>
+                        <div class="bg-slate-950 p-2 rounded-lg max-h-32 overflow-y-auto border border-slate-800 text-[11px] space-y-1" id="lista-eventos-temp"></div>
+                        <div class="flex gap-2">
+                            <button type="button" id="btn-cancelar-edicao" onclick="cancelarEdicao()" class="hidden w-1/3 bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-lg text-[10px] uppercase">Sair</button>
+                            <button type="submit" id="btn-salvar-sumula" class="w-full bg-purple-700 hover:bg-purple-600 text-white font-bold py-2 rounded-lg text-[10px] uppercase tracking-wider">Publicar Súmula</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="lg:col-span-3 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md" id="wrapper-historico-partidas">
+                    <h2 class="text-xs font-bold mb-4 text-white uppercase tracking-wider"><i class="fa-solid fa-history text-green-400 mr-1.5"></i>Resultados Oficiais</h2>
+                    <div id="historico-partidas" class="space-y-3"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="tabela" class="tab-content space-y-6">
+            <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
+                <h2 class="text-sm font-bold text-white flex items-center gap-1.5 uppercase tracking-wider"><i class="fa-solid fa-list-ol text-purple-500"></i> Classificação</h2>
+                <div class="overflow-x-auto mt-3 custom-scrollbar">
+                    <table class="w-full text-left text-xs whitespace-nowrap">
+                        <thead class="uppercase bg-slate-950 text-slate-400 border-b border-slate-800">
+                            <tr>
+                                <th class="p-3 text-center w-10">Pos</th>
+                                <th class="p-3">Clube</th>
+                                <th class="p-3 text-center font-black text-white bg-slate-900/40">P</th>
+                                <th class="p-3 text-center">J</th>
+                                <th class="p-3 text-center">V</th>
+                                <th class="p-3 text-center">E</th>
+                                <th class="p-4 text-center">D</th>
+                                <th class="p-3 text-center">GP</th>
+                                <th class="p-3 text-center">GC</th>
+                                <th class="p-3 text-center font-bold text-green-400">SG</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-corpo" class="divide-y divide-slate-800"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-slate-900 border-t border-slate-800 py-4 text-center text-[11px] text-slate-500 font-medium w-full mt-6">
+        <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <p>© 2026 ArenaVárzea Pro Engine • Todos os direitos reservados.</p>
+            <p class="text-slate-400">
+                <a href="https://wa.me/5588999999999" target="_blank" class="hover:text-purple-400 transition-all font-bold flex items-center gap-1">
+                    <i class="fa-solid fa-code text-purple-500"></i> Desenvolvido por Jardeson Magalhães
+                </a>
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        // CONFIGURAÇÃO DOS ENDPOINTS DO SEU SUPABASE
+        const SUPABASE_URL = "https://SEU_PROJETO.supabase.co";
+        const SUPABASE_KEY = "SUA_ANON_KEY_DO_SUPABASE";
+        
+        const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let db = { equipes: [], partidas: [] };
+        let eventosTemporarios = [];
+        
+        // TOKEN CRIPTOGRÁFICO SYSTEMA MASTER
+        const TOKEN_MASTER_SECURE = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"; 
+
+        function obterCampeonatoAtivo() {
+            return document.getElementById('filtro-campeonato-global').value;
+        }
+
+        function showLoading(status) {
+            document.getElementById('loading-feedback').style.display = status ? 'block' : 'none';
+        }
+
+        async function puxarDadosDoBanco() {
+            showLoading(true);
+            try {
+                let { data: eqData } = await _supabase.from('equipes').select('*');
+                let { data: partData } = await _supabase.from('partidas').select('*');
+                
+                db.equipes = eqData || [];
+                db.partidas = partData || [];
+                
+                renderizarTudo();
+            } catch (err) {
+                console.error("Erro na rede do banco:", err);
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function atualizarCampeonatoAtivo() {
+            renderizarTudo();
+        }
+
+        function verificarPermissaoAcesso() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const tokenEntrada = urlParams.get('admin');
+
+            if (tokenEntrada === TOKEN_MASTER_SECURE) {
+                document.body.classList.add('painel-autorizado');
+                document.getElementById('txt-perfil-visao').textContent = "🔧 Painel Administrativo Ativo • Token Autorizado";
+                document.getElementById('grid-listagem-times').className = "lg:col-span-2 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md";
+                document.getElementById('wrapper-historico-partidas').className = "lg:col-span-2 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md";
+            } else {
+                document.body.classList.remove('painel-autorizado');
+                document.getElementById('grid-listagem-times').className = "lg:col-span-3 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md";
+                document.getElementById('wrapper-historico-partidas').className = "lg:col-span-3 bg-slate-900 p-5 rounded-xl border border-slate-800 shadow-md";
+                if(document.querySelector('.tab-content.active')?.id === 'equipes') switchTab('dashboard');
+            }
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('bg-purple-600', 'text-white'); btn.classList.add('text-slate-400');
+            });
+            document.getElementById(tabId).classList.add('active');
+            const btn = document.querySelector(`button[onclick="switchTab('${tabId}')"]`);
+            if(btn) { btn.classList.add('bg-purple-600', 'text-white'); btn.classList.remove('text-slate-400'); }
+        }
+
+        // TIME (SALVAR COM TAG DO CAMPEONATO ATIVO)
+        document.getElementById('form-equipe').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const nome = document.getElementById('eq-nome').value.trim();
+            const sigla = document.getElementById('eq-sigla').value.trim().toUpperCase();
+            const campAtivo = obterCampeonatoAtivo();
+
+            // Evita duplicidade apenas dentro do mesmo campeonato
+            if(db.equipes.some(eq => eq.sigla === sigla && eq.campeonato === campAtivo)) { 
+                alert('Essa sigla já está registrada neste campeonato.'); 
+                return; 
+            }
+            
+            showLoading(true);
+            const novaEquipe = { id: 'eq_' + Date.now(), nome, sigla, jogadores: [], campeonato: campAtivo };
+            await _supabase.from('equipes').insert([novaEquipe]);
+            this.reset();
+            await puxarDadosDoBanco();
+        });
+
+        // INSCRIÇÃO DE JOGADOR
+        document.getElementById('form-jogador').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const equipeId = document.getElementById('jog-equipe').value;
+            const nome = document.getElementById('jog-nome').value.trim();
+            const anoNascimento = parseInt(document.getElementById('jog-ano').value);
+            const numero = parseInt(document.getElementById('jog-numero').value);
+            const campAtivo = obterCampeonatoAtivo();
+
+            // Validação customizada apenas se for o torneio 35+
+            if (campAtivo === '35_legado' && anoNascimento > 1991) {
+                alert(`Inscrição negada! Regulamento do torneio 35+ aceita apenas atletas nascidos até 1991.`);
+                return;
+            }
+
+            const equipe = db.equipes.find(eq => eq.id === equipeId);
+            if (equipe) {
+                const elencoAtualizado = [...equipe.jogadores, { id: 'jog_' + Date.now(), nome, numero, ano: anoNascimento }];
+                showLoading(true);
+                await _supabase.from('equipes').update({ jogadores: elencoAtualizado }).eq('id', equipeId);
+                this.reset();
+                document.getElementById('jog-equipe').value = equipeId;
+                await puxarDadosDoBanco();
+            }
+        });
+
+        // REGRAS DE EVENTOS DA SÚMULA
+        function carregarJogadoresSumula() {
+            const idA = document.getElementById('part-timeA').value;
+            const idB = document.getElementById('part-timeB').value;
+            const select = document.getElementById('evento-jogador');
+            select.innerHTML = '<option value="">-- Atleta --</option>';
+
+            db.equipes.filter(eq => eq.id === idA || eq.id === idB).forEach(time => {
+                const group = document.createElement('optgroup'); group.label = time.nome;
+                time.jogadores.forEach(jog => {
+                    const opt = document.createElement('option'); opt.value = `${time.id}|${jog.id}`;
+                    opt.textContent = `#${jog.numero} - ${jog.nome}`; group.appendChild(opt);
+                });
+                select.appendChild(group);
+            });
+        }
+
+        function adicionarEventoLista() {
+            const raw = document.getElementById('evento-jogador').value;
+            const tipo = document.getElementById('evento-tipo').value;
+            if(!raw) return;
+            const [tId, jId] = raw.split('|');
+            const time = db.equipes.find(e => e.id === tId);
+            const jog = time.jogadores.find(j => j.id === jId);
+            eventosTemporarios.push({ timeId: tId, jId, nomeJogador: jog.nome, siglaTime: time.sigla, tipo });
+            atualizarListaEventosTemp();
+        }
+
+        function atualizarListaEventosTemp() {
+            const container = document.getElementById('lista-eventos-temp');
+            if(eventosTemporarios.length === 0) { container.innerHTML = '<p class="text-slate-600 italic text-center py-1">Sem ocorrências.</p>'; return; }
+            container.innerHTML = eventosTemporarios.map((ev, idx) => {
+                let b = ev.tipo === 'gol' ? '⚽' : ev.tipo === 'amarelo' ? '🟨' : '🟥';
+                return `<div class="flex justify-between items-center bg-slate-900 p-1.5 rounded border border-slate-800"><span>${b} <b>${ev.siglaTime}</b> - ${ev.nomeJogador}</span><button type="button" onclick="eventosTemporarios.splice(${idx},1); atualizarListaEventosTemp();" class="text-red-400 font-bold px-1">✕</button></div>`;
+            }).join('');
+        }
+
+        // SALVAR PARTIDA
+        document.getElementById('form-partida').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const idEdicao = document.getElementById('editando-partida-id').value;
+            const timeA = document.getElementById('part-timeA').value;
+            const timeB = document.getElementById('part-timeB').value;
+            const golsA = parseInt(document.getElementById('part-golsA').value);
+            const golsB = parseInt(document.getElementById('part-golsB').value);
+            const rodada = document.getElementById('part-rodada').value.trim();
+            const data = document.getElementById('part-data').value;
+            const campAtivo = obterCampeonatoAtivo();
+
+            if(timeA === timeB) return;
+            showLoading(true);
+
+            const dadosPartida = { rodada, data, timeA, timeB, golsA, golsB, eventos: [...eventosTemporarios], campeonato: campAtivo };
+
+            if(idEdicao) {
+                await _supabase.from('partidas').update(dadosPartida).eq('id', idEdicao);
+                cancelarEdicao();
+            } else {
+                dadosPartida.id = 'part_' + Date.now();
+                await _supabase.from('partidas').insert([dadosPartida]);
+            }
+
+            eventosTemporarios = [];
+            this.reset();
+            document.getElementById('lista-eventos-temp').innerHTML = '';
+            await puxarDadosDoBanco();
+        });
+
+        function prepararEdicaoPartida(id) {
+            const p = db.partidas.find(part => part.id === id);
+            if(!p) return;
+            document.getElementById('editando-partida-id').value = p.id;
+            document.getElementById('part-rodada').value = p.rodada;
+            document.getElementById('part-data').value = p.data;
+            document.getElementById('part-timeA').value = p.timeA;
+            document.getElementById('part-timeB').value = p.timeB;
+            document.getElementById('part-golsA').value = p.golsA;
+            document.getElementById('part-golsB').value = p.golsB;
+            carregarJogadoresSumula();
+            eventosTemporarios = [...p.eventos];
+            atualizarListaEventosTemp();
+            document.getElementById('titulo-form-partida').innerHTML = `<i class="fa-solid fa-edit text-amber-500 mr-1.5"></i>Ajustar Súmula`;
+            document.getElementById('btn-cancelar-edicao').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function cancelarEdicao() {
+            document.getElementById('editando-partida-id').value = "";
+            document.getElementById('form-partida').reset();
+            eventosTemporarios = [];
+            document.getElementById('lista-eventos-temp').innerHTML = '';
+            document.getElementById('titulo-form-partida').innerHTML = `<i class="fa-solid fa-gavel text-red-500 mr-1.5"></i>Registrar Jogo`;
+            document.getElementById('btn-cancelar-edicao').classList.add('hidden');
+        }
+
+        async function deletarPartida(id) {
+            if(confirm("Excluir súmula definitivamente?")){
+                showLoading(true);
+                await _supabase.from('partidas').delete().eq('id', id);
+                await puxarDadosDoBanco();
+            }
+        }
+
+        // FILTRAGEM E RENDERS PRINCIPAIS
+        function renderizarTudo() {
+            const campAtivo = obterCampeonatoAtivo();
+            
+            // Filtra os dados locais com base no campeonato selecionado no topo
+            let equipesFiltradas = db.equipes.filter(e => e.campeonato === campAtivo);
+            let partidasFiltradas = db.partidas.filter(p => p.campeonato === campAtivo);
+
+            atualizarSelects(equipesFiltradas);
+            renderElencos(equipesFiltradas);
+            renderResultados(partidasFiltradas, equipesFiltradas);
+            calcularClassificacaoETopStats(equipesFiltradas, partidasFiltradas);
+        }
+
+        function atualizarSelects(equipes) {
+            const selects = [document.getElementById('jog-equipe'), document.getElementById('part-timeA'), document.getElementById('part-timeB')];
+            const valores = selects.map(s => s.value);
+            selects.forEach(sel => sel.innerHTML = `<option value="">${sel.id.includes('jog') ? '-- Escolha o Time --' : (sel.id.includes('timeA') ? 'Mandante' : 'Visitante')}</option>`);
+            equipes.forEach(eq => {
+                const opt = document.createElement('option'); opt.value = eq.id; opt.textContent = `${eq.nome} (${eq.sigla})`;
+                selects.forEach(sel => sel.appendChild(opt.cloneNode(true)));
+            });
+            selects.forEach((sel, i) => sel.value = valores[i] || "");
+        }
+
+        function renderElencos(equipes) {
+            const container = document.getElementById('lista-equipes');
+            if(equipes.length === 0) { container.innerHTML = '<div class="col-span-2 text-center text-slate-500 py-6">Nenhum clube inscrito neste torneio.</div>'; return; }
+            container.innerHTML = equipes.map(eq => {
+                const cards = eq.jogadores.map(j => `<span class="inline-flex items-center gap-1 bg-slate-950 border border-slate-800 text-slate-300 px-2 py-0.5 rounded text-[11px]">👕 #${j.numero} ${j.nome}</span>`).join('');
+                return `<div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800"><div><div class="flex justify-between items-start mb-2"><div><h3 class="font-bold text-white text-sm">${eq.nome}</h3><span class="text-[10px] bg-purple-900/30 text-purple-300 px-1.5 rounded">${eq.sigla}</span></div><span class="text-[11px] font-bold text-green-400 bg-green-400/10 px-2 rounded-full">${eq.jogadores.length} Atletas</span></div><div class="flex flex-wrap gap-1 mt-2">${cards || '<p class="text-xs italic text-slate-600">Sem elenco montado.</p>'}</div></div></div>`;
+            }).join('');
+        }
+
+        function renderResultados(partidas, equipes) {
+            const container = document.getElementById('historico-partidas');
+            if(partidas.length === 0) { container.innerHTML = '<p class="text-center text-slate-500 py-6 italic">Aguardando confrontos da rodada inicial.</p>'; return; }
+            container.innerHTML = [...partidas].reverse().map(p => {
+                const tA = equipes.find(e => e.id === p.timeA) || { nome: 'Removido', sigla: '???' };
+                const tB = equipes.find(e => e.id === p.timeB) || { nome: 'Removido', sigla: '???' };
+                const evs = p.eventos.map(ev => `<span class="bg-slate-950 border border-slate-800 px-2 py-0.5 rounded text-[10px] text-slate-400">${ev.tipo === 'gol' ? '⚽' : ev.tipo === 'amarelo' ? '🟨' : '🟥'} ${ev.nomeJogador}</span>`).join(' ');
+                return `<div class="bg-slate-900 p-4 rounded-xl border border-slate-800 space-y-2"><div class="flex justify-between items-center text-[11px] text-slate-500 font-bold border-b border-slate-800/60 pb-1.5"><span>💥 ${p.rodada.toUpperCase()} • 📅 ${p.data.split('-').reverse().join('/')}</span><div class="admin-only flex gap-3 text-xs"><button onclick="prepararEdicaoPartida('${p.id}')" class="text-amber-400"><i class="fa-solid fa-pen-to-square"></i></button><button onclick="deletarPartida('${p.id}')" class="text-red-400"><i class="fa-solid fa-trash"></i></button></div></div><div class="grid grid-cols-3 items-center text-center"><div class="text-right font-bold text-xs text-white truncate">${tA.nome} <span class="font-mono text-slate-500">[${tA.sigla}]</span></div><div class="flex items-center justify-center gap-2"><span class="text-base font-black px-2 py-0.5 bg-slate-950 rounded text-purple-400 border border-slate-800">${p.golsA}</span><span class="text-slate-700 text-[10px]">X</span><span class="text-base font-black px-2 py-0.5 bg-slate-950 rounded text-purple-400 border border-slate-800">${p.golsB}</span></div><div class="text-left font-bold text-xs text-white truncate"><span class="font-mono text-slate-500">[${tB.sigla}]</span> ${tB.nome}</div></div>${evs ? `<div class="flex flex-wrap gap-1 pt-1.5 border-t border-slate-800/40">${evs}</div>` : ''}</div>`;
+            }).join('');
+        }
+
+        function calcularClassificacaoETopStats(equipes, partidas) {
+            let tabelaMap = {}; equipes.forEach(eq => { tabelaMap[eq.id] = { id: eq.id, nome: eq.nome, sigla: eq.sigla, p: 0, j: 0, v: 0, e: 0, d: 0, gp: 0, gc: 0, sg: 0 }; });
+            let globalGols = 0, artilhariaMap = {}, disciplinaMap = {};
+
+            partidas.forEach(p => {
+                globalGols += (p.golsA + p.golsB);
+                if(tabelaMap[p.timeA] && tabelaMap[p.timeB]) {
+                    tabelaMap[p.timeA].j++; tabelaMap[p.timeB].j++;
+                    tabelaMap[p.timeA].gp += p.golsA; tabelaMap[p.timeA].gc += p.golsB;
+                    tabelaMap[p.timeB].gp += p.golsB; tabelaMap[p.timeB].gc += p.golsA;
+                    if(p.golsA > p.golsB) { tabelaMap[p.timeA].p += 3; tabelaMap[p.timeA].v++; tabelaMap[p.timeB].d++; } 
+                    else if(p.golsA < p.golsB) { tabelaMap[p.timeB].p += 3; tabelaMap[p.timeB].v++; tabelaMap[p.timeA].d++; } 
+                    else { tabelaMap[p.timeA].p += 1; tabelaMap[p.timeB].p += 1; tabelaMap[p.timeA].e++; tabelaMap[p.timeB].e++; }
+                }
+                p.eventos.forEach(ev => {
+                    artilhariaMap[ev.jId] = artilhariaMap[ev.jId] || { nome: ev.nomeJogador, time: ev.siglaTime, gols: 0 };
+                    disciplinaMap[ev.jId] = disciplinaMap[ev.jId] || { nome: ev.nomeJogador, time: ev.siglaTime, amarelo: 0, vermelho: 0 };
+                    if(ev.tipo === 'gol') artilhariaMap[ev.jId].gols++;
+                    if(ev.tipo === 'amarelo') disciplinaMap[ev.jId].amarelo++;
+                    if(ev.tipo === 'vermelho') disciplinaMap[ev.jId].vermelho++;
+                });
+            });
+
+            let classificados = Object.values(tabelaMap).map(team => { team.sg = team.gp - team.gc; return team; }).sort((a,b) => b.p - a.p || b.v - a.v || b.sg - a.sg || b.gp - a.gp);
+            const corpo = document.getElementById('tabela-corpo');
+            corpo.innerHTML = classificados.length === 0 ? '<tr><td colspan="10" class="p-4 text-center text-slate-500 italic">Sem dados.</td></tr>' : classificados.map((t, idx) => `<tr class="hover:bg-slate-900/40 font-medium"><td class="p-3 text-center font-mono ${idx===0?'text-amber-400 font-black':''}">${idx+1}</td><td class="p-3 text-white font-bold">${t.nome} [${t.sigla}]</td><td class="p-3 text-center text-white bg-slate-900/60 font-black">${t.p}</td><td class="p-3 text-center">${t.j}</td><td class="p-3 text-center">${t.v}</td><td class="p-3 text-center">${t.e}</td><td class="p-3 text-center">${t.d}</td><td class="p-3 text-center text-slate-400">${t.gp}</td><td class="p-3 text-center text-slate-400">${t.gc}</td><td class="p-3 text-center font-bold ${t.sg>=0?'text-green-400':'text-red-400'}">${t.sg>0?'+'+t.sg:t.sg}</td></tr>`).join('');
+
+            let totalJogadores = 0; equipes.forEach(e => totalJogadores += e.jogadores.length);
+            document.getElementById('dash-total-equipes').textContent = equipes.length;
+            document.getElementById('dash-total-jogadores').textContent = totalJogadores;
+            document.getElementById('dash-total-jogos').textContent = partidas.length;
+            document.getElementById('dash-total-gols').textContent = globalGols;
+
+            const topArt = Object.values(artilhariaMap).filter(a => a.gols > 0).sort((a,b) => b.gols - a.gols).slice(0, 5);
+            document.getElementById('dash-artilharia').innerHTML = topArt.length === 0 ? '<tr><td colspan="3" class="p-3 text-center text-slate-600 italic">Sem gols.</td></tr>' : topArt.map(art => `<tr class="hover:bg-slate-900/40"><td class="p-2.5 font-semibold text-white">${art.nome}</td><td class="p-2.5 text-slate-400">${art.time}</td><td class="p-2.5 text-right font-black text-amber-400">${art.gols} Gls</td></tr>`).join('');
+
+            const topDisc = Object.values(disciplinaMap).filter(d => d.amarelo > 0 || d.vermelho > 0).sort((a,b) => b.vermelho - a.vermelho || b.amarelo - a.amarelo).slice(0, 5);
+            document.getElementById('dash-disciplina').innerHTML = topDisc.length === 0 ? '<tr><td colspan="4" class="p-3 text-center text-slate-600 italic">Sem punições.</td></tr>' : topDisc.map(d => `<tr class="hover:bg-slate-900/40"><td class="p-2.5 font-semibold text-white">${d.nome}</td><td class="p-2.5 text-slate-400">${d.time}</td><td class="p-2.5 text-center text-amber-500 font-bold">${d.amarelo}</td><td class="p-2.5 text-center text-red-500 font-bold">${d.vermelho}</td></tr>`).join('');
+        }
+
+        // Run
+        verificarPermissaoAcesso();
+        puxarDadosDoBanco();
+    </script>
+</body>
+</html>
